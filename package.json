@@ -1,0 +1,17 @@
+{
+  "name": "brand-graph",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Brand Perception Graph — a Neo4j knowledge graph modeling how LLMs represent brands across AI answers (AEO/GEO). Learning + demo project.",
+  "scripts": {
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "seed": "node src/seed.js",
+    "queries": "node src/queries.js",
+    "app": "node src/server.js",
+    "ingest": "node src/ingest_llm.js"
+  },
+  "dependencies": {
+    "neo4j-driver": "^5.28.0"
+  }
+}

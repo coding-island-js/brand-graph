@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brand Perception Graph</title>
+<script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+<style>
+  :root { --ink:#171717; --muted:#6b7280; --line:#e5e7eb; --bg:#faf9f7;
+          --us:#2563eb; --pos:#16a34a; --neu:#9ca3af; --neg:#dc2626; --warn:#b45309; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,Segoe UI,Inter,system-ui,sans-serif;
+         color:var(--ink); background:var(--bg); line-height:1.5; }
+  header { padding:28px 24px 8px; max-width:1100px; margin:0 auto; }
+  h1 { font-size:30px; margin:0 0 6px; letter-spacing:-0.02em; }
+  .sub { color:var(--muted); max-width:680px; }
+  .wrap { max-width:1100px; margin:0 auto; padding:16px 24px 60px;
+          display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px 20px; }
+  .card.full { grid-column:1 / -1; }
+  .card h2 { font-size:16px; margin:0 0 4px; }
+  .card .why { color:var(--muted); font-size:13px; margin:0 0 14px; }
+  .row { display:flex; align-items:center; gap:10px; margin:7px 0; }
+  .row .name { width:130px; font-size:14px; flex:none; }
+  .row .name.us { color:var(--us); font-weight:600; }
+  .bar { flex:1; background:#f1f0ee; border-radius:6px; height:18px; overflow:hidden; }
+  .bar > span { display:block; height:100%; background:var(--neu); }
+  .bar > span.us { background:var(--us); }
+  .val { width:52px; text-align:right; font-variant-numeric:tabular-nums; font-size:13px; color:var(--muted); }
+  .seg { display:flex; height:18px; border-radius:6px; overflow:hidden; flex:1; }
+  .seg i { display:block; }
+  .seg .p{background:var(--pos);} .seg .n{background:var(--neu);} .seg .g{background:var(--neg);}
+  .legend { font-size:12px; color:var(--muted); margin-top:10px; display:flex; gap:14px; }
+  .legend b { font-weight:600; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:4px; vertical-align:middle; }
+  ul { margin:6px 0 0; padding-left:18px; }
+  li { margin:5px 0; font-size:14px; }
+  .gap { background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:10px 12px; margin:8px 0; }
+  .gap .q { font-weight:600; font-size:14px; }
+  .gap .c { font-size:13px; color:var(--warn); }
+  #graph { height:420px; border:1px solid var(--line); border-radius:10px; background:#fff; }
+  .pill { font-size:11px; color:var(--muted); border:1px solid var(--line); border-radius:999px; padding:2px 9px; }
+  .topbar { display:flex; align-items:center; gap:10px; max-width:1100px; margin:0 auto; padding:0 24px; }
+  code { background:#f1f0ee; padding:1px 5px; border-radius:4px; font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Brand Perception Graph</h1>
+  <p class="sub">How AI models talk about brands. We track which brands ChatGPT, Claude, Perplexity and
+  Gemini mention when people ask about a topic — and store it as a Neo4j graph so we can measure
+  visibility, competitors, and sentiment. Our brand is <b style="color:var(--us)">Lumen Skincare</b>.</p>
+</header>
+<div class="topbar"><span class="pill">topic: <b id="topic">…</b></span><span class="pill">data: live from Neo4j</span></div>
+
+<div class="wrap">
+  <div class="card">
+    <h2>Share of Prompt</h2>
+    <p class="why">Of all the AI answers about this topic, what share mentions each brand? Higher = more AI visibility.</p>
+    <div id="sop"></div>
+  </div>
+
+  <div class="card">
+    <h2>Sentiment</h2>
+    <p class="why">When the AI mentions a brand, is it positive, neutral, or negative?</p>
+    <div id="sent"></div>
+    <div class="legend">
+      <span><span class="dot" style="background:var(--pos)"></span>positive</span>
+      <span><span class="dot" style="background:var(--neu)"></span>neutral</span>
+      <span><span class="dot" style="background:var(--neg)"></span>negative</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Competitors showing up next to us</h2>
+    <p class="why">Brands the AI names in the same answers as Lumen — who we're really up against.</p>
+    <ul id="comp"></ul>
+  </div>
+
+  <div class="card">
+    <h2>Visibility gaps (where to act)</h2>
+    <p class="why">Questions where competitors get named but <b>we don't</b>. These are the openings to optimize.</p>
+    <div id="gaps"></div>
+  </div>
+
+  <div class="card full">
+    <h2>The graph</h2>
+    <p class="why">Every <span style="color:#2563eb">brand</span>, <span style="color:#7c3aed">prompt</span>,
+      <span style="color:#0891b2">model</span> and <span style="color:#6b7280">answer</span>, and how they connect.
+      Drag nodes around. This is the actual Neo4j data.</p>
+    <div id="graph"></div>
+  </div>
+</div>
+
+<script>
+const COLORS = { Brand:'#2563eb', Prompt:'#7c3aed', LLM:'#0891b2', Response:'#9ca3af', Topic:'#16a34a' };
+
+async function load() {
+  const d = await (await fetch('/api/overview')).json();
+  document.getElementById('topic').textContent = d.topic;
+
+  // Share of Prompt bars
+  const sop = document.getElementById('sop');
+  d.shareOfPrompt.forEach(b => {
+    const us = b.isClient ? 'us' : '';
+    sop.insertAdjacentHTML('beforeend',
+      `<div class="row"><div class="name ${us}">${b.brand}</div>
+        <div class="bar"><span class="${us}" style="width:${b.pct}%"></span></div>
+        <div class="val">${b.pct}%</div></div>`);
+  });
+
+  // Sentiment stacked bars
+  const sent = document.getElementById('sent');
+  d.sentiment.forEach(b => {
+    const t = b.positive + b.neutral + b.negative || 1;
+    const us = b.isClient ? 'us' : '';
+    sent.insertAdjacentHTML('beforeend',
+      `<div class="row"><div class="name ${us}">${b.brand}</div>
+        <div class="seg">
+          <i class="p" style="width:${100*b.positive/t}%"></i>
+          <i class="n" style="width:${100*b.neutral/t}%"></i>
+          <i class="g" style="width:${100*b.negative/t}%"></i>
+        </div></div>`);
+  });
+
+  // Competitors
+  const comp = document.getElementById('comp');
+  d.competitors.forEach(c =>
+    comp.insertAdjacentHTML('beforeend', `<li><b>${c.competitor}</b> — co-mentioned ${c.coMentions}×</li>`));
+
+  // Gaps
+  const gaps = document.getElementById('gaps');
+  if (!d.gaps.length) gaps.innerHTML = '<p class="why">No gaps — we appear everywhere. 🎉</p>';
+  d.gaps.forEach(g =>
+    gaps.insertAdjacentHTML('beforeend',
+      `<div class="gap"><div class="q">“${g.prompt}”</div>
+        <div class="c">competitors named: ${g.competitors.join(', ')}</div></div>`));
+
+  // Graph (vis-network)
+  if (window.vis) {
+    const nodes = d.graph.nodes.map(n => ({
+      id:n.id, label:n.label.length>28 ? n.label.slice(0,28)+'…' : n.label,
+      color: n.isClient ? '#1d4ed8' : (COLORS[n.type]||'#999'),
+      shape: n.type==='Brand'?'box':'dot', font:{size:12}
+    }));
+    const edges = d.graph.edges.map(e => ({ from:e.from, to:e.to, label:e.type, arrows:'to',
+      font:{size:9,color:'#9ca3af',strokeWidth:0}, color:{color:'#d1d5db'} }));
+    new vis.Network(document.getElementById('graph'),
+      { nodes:new vis.DataSet(nodes), edges:new vis.DataSet(edges) },
+      { physics:{ stabilization:true, barnesHut:{ springLength:130 } },
+        interaction:{ hover:true } });
+  } else {
+    document.getElementById('graph').innerHTML =
+      '<p style="padding:20px;color:#6b7280">Graph view needs internet (loads vis-network from a CDN). '+
+      'The dashboards above work offline. You can also see the graph in Neo4j Browser at http://localhost:7475</p>';
+  }
+}
+load().catch(e => document.body.insertAdjacentHTML('beforeend',
+  `<p style="color:#dc2626;padding:24px">Couldn't load data: ${e.message}. Is Neo4j seeded? Run <code>npm run seed</code>.</p>`));
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+services:
+  neo4j:
+    image: neo4j:5.26
+    container_name: brand-graph-neo4j
+    ports:
+      - "7475:7474"   # Neo4j Browser (http://localhost:7475) — 7475 to avoid clashing with another local Neo4j
+      - "7688:7687"   # Bolt protocol (the app connects here, see NEO4J_URI)
+    environment:
+      # user / password — setting this skips the forced first-login password change
+      - NEO4J_AUTH=neo4j/brandgraph123
+    volumes:
+      - ./neo4j/data:/data
